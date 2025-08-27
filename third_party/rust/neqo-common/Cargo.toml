@@ -89,6 +89,10 @@ version = "0.27"
 features = ["derive"]
 default-features = false
 
+[dependencies.thiserror]
+version = "2.0.12"
+default-features = false
+
 [dev-dependencies.criterion]
 version = "0.6"
 features = ["cargo_bench_support"]

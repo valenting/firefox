@@ -61,6 +61,10 @@ path = "src/lib.rs"
 bench = false
 
 [[test]]
+name = "connect_udp"
+path = "tests/connect_udp.rs"
+
+[[test]]
 name = "httpconn"
 path = "tests/httpconn.rs"
 

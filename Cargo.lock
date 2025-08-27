@@ -4626,7 +4626,7 @@ dependencies = [
 [[package]]
 name = "neqo-bin"
 version = "0.15.0"
-source = "git+https://github.com/mozilla/neqo?tag=v0.15.0#01e855911c2edf9745dafc02cf5156182d4fb1aa"
+source = "git+https://github.com/mxinden/neqo?branch=connect-udp#24d2cd28490bb1e15dd3e6c855fe4553ee4e56ab"
 dependencies = [
  "clap",
  "clap-verbosity-flag",
@@ -4649,18 +4649,21 @@ dependencies = [
 [[package]]
 name = "neqo-common"
 version = "0.15.0"
+source = "git+https://github.com/mxinden/neqo?branch=connect-udp#24d2cd28490bb1e15dd3e6c855fe4553ee4e56ab"
 dependencies = [
  "enum-map",
  "env_logger",
  "log",
  "qlog",
  "strum",
+ "thiserror 2.0.12",
  "windows",
 ]
 
 [[package]]
 name = "neqo-crypto"
 version = "0.15.0"
+source = "git+https://github.com/mxinden/neqo?branch=connect-udp#24d2cd28490bb1e15dd3e6c855fe4553ee4e56ab"
 dependencies = [
  "bindgen 0.69.999",
  "enum-map",
@@ -4677,7 +4680,7 @@ dependencies = [
 [[package]]
 name = "neqo-http3"
 version = "0.15.0"
-source = "git+https://github.com/mozilla/neqo?tag=v0.15.0#01e855911c2edf9745dafc02cf5156182d4fb1aa"
+source = "git+https://github.com/mxinden/neqo?branch=connect-udp#24d2cd28490bb1e15dd3e6c855fe4553ee4e56ab"
 dependencies = [
  "enumset",
  "log",
@@ -4695,7 +4698,7 @@ dependencies = [
 [[package]]
 name = "neqo-qpack"
 version = "0.15.0"
-source = "git+https://github.com/mozilla/neqo?tag=v0.15.0#01e855911c2edf9745dafc02cf5156182d4fb1aa"
+source = "git+https://github.com/mxinden/neqo?branch=connect-udp#24d2cd28490bb1e15dd3e6c855fe4553ee4e56ab"
 dependencies = [
  "log",
  "neqo-common",
@@ -4708,7 +4711,7 @@ dependencies = [
 [[package]]
 name = "neqo-transport"
 version = "0.15.0"
-source = "git+https://github.com/mozilla/neqo?tag=v0.15.0#01e855911c2edf9745dafc02cf5156182d4fb1aa"
+source = "git+https://github.com/mxinden/neqo?branch=connect-udp#24d2cd28490bb1e15dd3e6c855fe4553ee4e56ab"
 dependencies = [
  "enum-map",
  "enumset",
@@ -4727,7 +4730,7 @@ dependencies = [
 [[package]]
 name = "neqo-udp"
 version = "0.15.0"
-source = "git+https://github.com/mozilla/neqo?tag=v0.15.0#01e855911c2edf9745dafc02cf5156182d4fb1aa"
+source = "git+https://github.com/mxinden/neqo?branch=connect-udp#24d2cd28490bb1e15dd3e6c855fe4553ee4e56ab"
 dependencies = [
  "cfg_aliases",
  "libc",

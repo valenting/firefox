@@ -34,12 +34,13 @@ class NeqoHttp3Conn final {
                        bool aVersionNegotiation, bool aWebTransport,
                        const nsACString& aQlogDir, uint32_t aDatagramSize,
                        uint32_t aProviderFlags, uint32_t aIdleTimeout,
-                       int64_t socket, NeqoHttp3Conn** aConn) {
+                       int64_t socket, bool aPMTUDEnabled,
+                       NeqoHttp3Conn** aConn) {
     return neqo_http3conn_new(
         &aOrigin, &aAlpn, &aLocalAddr, &aRemoteAddr, aMaxTableSize,
         aMaxBlockedStreams, aMaxData, aMaxStreamData, aVersionNegotiation,
         aWebTransport, &aQlogDir, aDatagramSize, aProviderFlags, aIdleTimeout,
-        socket, (const mozilla::net::NeqoHttp3Conn**)aConn);
+        socket, aPMTUDEnabled, (const mozilla::net::NeqoHttp3Conn**)aConn);
   }
 
   void Close(uint64_t aError) { neqo_http3conn_close(this, aError); }
@@ -150,10 +151,9 @@ class NeqoHttp3Conn final {
   }
 
   nsresult CreateConnectUdp(const nsACString& aHost, const nsACString& aPath,
-                              const nsACString& aHeaders,
-                              uint64_t* aSessionId) {
+                            const nsACString& aHeaders, uint64_t* aSessionId) {
     return neqo_http3conn_connect_udp_create_session(this, &aHost, &aPath,
-                                                      &aHeaders, aSessionId);
+                                                     &aHeaders, aSessionId);
   }
 
   nsresult CloseWebTransport(uint64_t aSessionId, uint32_t aError,
@@ -163,9 +163,9 @@ class NeqoHttp3Conn final {
   }
 
   nsresult CloseConnectUdp(uint64_t aSessionId, uint32_t aError,
-                             const nsACString& aMessage) {
+                           const nsACString& aMessage) {
     return neqo_http3conn_connect_udp_close_session(this, aSessionId, aError,
-                                                     &aMessage);
+                                                    &aMessage);
   }
 
   nsresult CreateWebTransportStream(uint64_t aSessionId,
@@ -182,11 +182,10 @@ class NeqoHttp3Conn final {
                                                      aTrackingId);
   }
 
-  nsresult ConnectUdpSendDatagram(uint64_t aSessionId,
-                                    nsTArray<uint8_t>& aData,
-                                    uint64_t aTrackingId) {
+  nsresult ConnectUdpSendDatagram(uint64_t aSessionId, nsTArray<uint8_t>& aData,
+                                  uint64_t aTrackingId) {
     return neqo_http3conn_connect_udp_send_datagram(this, aSessionId, &aData,
-                                                     aTrackingId);
+                                                    aTrackingId);
   }
 
   nsresult WebTransportMaxDatagramSize(uint64_t aSessionId, uint64_t* aResult) {

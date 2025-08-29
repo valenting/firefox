@@ -351,6 +351,7 @@ impl NeqoHttp3Conn {
         webtransport_datagram_size: u32,
         provider_flags: u32,
         idle_timeout: u32,
+        pmtud_enabled: bool,
         socket: Option<i64>,
     ) -> Result<RefPtr<Self>, nsresult> {
         // Nss init.
@@ -432,7 +433,7 @@ impl NeqoHttp3Conn {
             // MLKEM support is configured further below. By default, disable it.
             .mlkem(false)
             // TODO: parametrize this?
-            .datagram_size(1500);
+            .datagram_size(1500).pmtud(pmtud_enabled);
 
         // Set a short timeout when fuzzing.
         #[cfg(feature = "fuzzing")]
@@ -749,6 +750,7 @@ pub extern "C" fn neqo_http3conn_new(
     provider_flags: u32,
     idle_timeout: u32,
     socket: i64,
+    pmtud_enabled: bool,
     result: &mut *const NeqoHttp3Conn,
 ) -> nsresult {
     *result = ptr::null_mut();
@@ -768,6 +770,7 @@ pub extern "C" fn neqo_http3conn_new(
         webtransport_datagram_size,
         provider_flags,
         idle_timeout,
+        pmtud_enabled,
         Some(socket),
     ) {
         Ok(http3_conn) => {
@@ -814,6 +817,7 @@ pub extern "C" fn neqo_http3conn_new_use_nspr_for_io(
         webtransport_datagram_size,
         provider_flags,
         idle_timeout,
+        false,
         None,
     ) {
         Ok(http3_conn) => {

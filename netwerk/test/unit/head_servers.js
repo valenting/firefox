@@ -421,6 +421,7 @@ class NodeProxyFilter {
           this._host,
           this._port,
           this._pathTemplate,
+          "h3",
           this._auth,
           "",
           this._flags,

@@ -850,6 +850,10 @@ skip-if = [
 run-sequentially = "http3server"
 skip-if = ["true"] # Will be reenabled in bug 1865394
 
+["test_http3_proxy.js"]
+run-sequentially = "node server exceptions dont replay well"
+skip-if = ["true"] # This test can only run locally.
+
 ["test_http3_server.js"]
 run-sequentially = "node server exceptions dont replay well"
 skip-if = [

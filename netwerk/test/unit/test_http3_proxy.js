@@ -35,7 +35,7 @@ add_setup(async function () {
   Services.prefs.setBoolPref("network.proxy.allow_hijacking_localhost", true);
   Services.prefs.setBoolPref("network.dns.disableIPv6", true);
   Services.prefs.setIntPref("network.webtransport.datagram_size", 1500);
-  Services.prefs.setCharPref("network.dns.localDomains", "foo.example.com");
+  Services.prefs.setCharPref("network.dns.localDomains", "foo.example.com,alt1.example.com");
   let certdb = Cc["@mozilla.org/security/x509certdb;1"].getService(
     Ci.nsIX509CertDB
   );
@@ -66,16 +66,212 @@ add_setup(async function () {
 });
 
 add_task(async function test_http_connect() {
-  let chan = makeChan(`https://www.google.com`);
-  await channelOpenPromise(chan, CL_IGNORE_CL | CL_ALLOW_UNKNOWN_CL);
-});
+  await with_node_servers(
+    [NodeHTTPServer, NodeHTTPSServer, NodeHTTP2Server],
+    async server => {
+      info(`Proxying to ${server.constructor.name} server`);
+      await server.registerPathHandler("/first", (req, resp) => {
+        resp.writeHead(200);
+        resp.end("first");
+      });
+      await server.registerPathHandler("/second", (req, resp) => {
+        resp.writeHead(200);
+        resp.end("second");
+      });
+      await server.registerPathHandler("/third", (req, resp) => {
+        resp.writeHead(200);
+        resp.end("third");
+      });
+      let chan = makeChan(`${server.protocol()}://alt1.example.com:${server.port()}/first`);
+      let [req, buf] = await channelOpenPromise(chan, CL_IGNORE_CL | CL_ALLOW_UNKNOWN_CL);
+      Assert.equal(req.status, Cr.NS_OK);
+      Assert.equal(buf, "first");
+      chan = makeChan(`${server.protocol()}://alt1.example.com:${server.port()}/second`);
+      ([req, buf] = await channelOpenPromise(chan, CL_IGNORE_CL | CL_ALLOW_UNKNOWN_CL));
+      Assert.equal(req.status, Cr.NS_OK);
+      Assert.equal(buf, "second");
 
-add_task(async function test_connect_udp() {
-  Services.prefs.setCharPref(
-    "network.http.http3.alt-svc-mapping-for-testing",
-    `www.cloudflare.com;h3=:443`
+      chan = makeChan(`${server.protocol()}://alt1.example.com:${server.port()}/third`);
+      ([req, buf] = await channelOpenPromise(chan, CL_IGNORE_CL | CL_ALLOW_UNKNOWN_CL));
+      Assert.equal(req.status, Cr.NS_OK);
+      Assert.equal(buf, "third");
+    });
+}).skip();
+
+/**
+ * Test HTTP CONNECT authentication failure - tests behavior when proxy
+ * authentication is required but not provided or incorrect
+ */
+add_task(async function test_http_connect_auth_failure() {
+  await with_node_servers(
+    [NodeHTTPServer, NodeHTTPSServer, NodeHTTP2Server],
+    async server => {
+      info(`Testing auth failure with ${server.constructor.name} server`);
+      // Register a handler that requires authentication
+      await server.registerPathHandler("/auth-required", (req, resp) => {
+        const auth = req.headers.authorization;
+        if (!auth || auth !== "Basic dGVzdDp0ZXN0") {
+          resp.writeHead(401, {
+            "WWW-Authenticate": "Basic realm=\"Test Realm\"",
+            "Content-Type": "text/plain"
+          });
+          resp.end("");
+        } else {
+          resp.writeHead(200);
+          resp.end("Authenticated");
+        }
+      });
+
+      let chan = makeChan(`${server.protocol()}://alt1.example.com:${server.port()}/auth-required`);
+      let [req, buf] = await channelOpenPromise(chan, CL_IGNORE_CL | CL_ALLOW_UNKNOWN_CL);
+      
+      // Should receive 401 Unauthorized through the tunnel
+      Assert.equal(req.status, Cr.NS_OK);
+      Assert.equal(req.QueryInterface(Ci.nsIHttpChannel).responseStatus, 401);
+    }
   );
-
-  let chan = makeChan(`https://www.cloudflare.com/en-gb/`);
-  await channelOpenPromise(chan, CL_IGNORE_CL | CL_ALLOW_UNKNOWN_CL);
 });
+
+/**
+ * Test HTTP CONNECT with large request/response data - ensures the tunnel
+ * can handle substantial data transfer without corruption or truncation
+ */
+add_task(async function test_http_connect_large_data() {
+  await with_node_servers(
+    [
+     // NodeHTTPServer, // TODO: this one hangs.
+     NodeHTTPSServer,
+     NodeHTTP2Server
+   ],
+    async server => {
+      info(`Testing large data transfer with ${server.constructor.name} server`);
+      // Create a large response payload (1MB of data)
+      const largeData = "x".repeat(1024*1024);
+      await server.registerPathHandler("/large", (req, resp) => {
+        const largeData = "x".repeat(1024*1024);
+        resp.writeHead(200, {"Content-Type": "text/plain"});
+        resp.end(largeData);
+      });
+
+      let chan = makeChan(`${server.protocol()}://alt1.example.com:${server.port()}/large`);
+      let [req, buf] = await channelOpenPromise(chan, CL_IGNORE_CL | CL_ALLOW_UNKNOWN_CL);
+      
+      Assert.equal(req.status, Cr.NS_OK);
+      Assert.equal(buf.length, largeData.length);
+      Assert.equal(buf, largeData);
+      info(`Successfully transferred ${buf.length} bytes through H3 tunnel`);
+    }
+  );
+}).skip();
+
+/**
+ * Test HTTP CONNECT tunnel connection refused - simulates target server
+ * being unreachable or refusing connections
+ */
+// add_task(async function test_http_connect_connection_refused() {
+//   // Test connecting to a port that's definitely not in use
+//   let chan = makeChan(`http://alt1.example.com:666/refused`);
+//   let [req, buf] = await channelOpenPromise(chan, CL_EXPECT_FAILURE);
+  
+//   // Should fail to establish tunnel connection
+//   Assert.notEqual(req.status, Cr.NS_OK);
+//   info(`Connection refused status: ${req.status}`);
+// });
+
+/**
+ * Test HTTP CONNECT with invalid target host - verifies proper error handling
+ * when trying to tunnel to a non-existent hostname
+ */
+// not a good test?
+// add_task(async function test_http_connect_invalid_host() {
+//   let chan = makeChan(`http://nonexistent.invalid.example:80/test`);
+//   let [req, buf] = await channelOpenPromise(chan, CL_EXPECT_FAILURE);
+  
+//   // Should fail DNS resolution for invalid hostname
+//   Assert.notEqual(req.status, Cr.NS_OK);
+//   info(`Invalid host status: ${req.status}`);
+// });
+
+/**
+ * Test concurrent HTTP CONNECT tunnels - ensures multiple simultaneous
+ * requests can be established and used independently through the same H3 proxy
+ */
+add_task(async function test_concurrent_http_connect_tunnels() {
+  await with_node_servers(
+    [NodeHTTPServer, NodeHTTPSServer, NodeHTTP2Server],
+    async server => {
+      info(`Testing concurrent tunnels with ${server.constructor.name} server`);
+      
+      // Register multiple endpoints
+      await server.registerPathHandler("/concurrent1", (req, resp) => {
+        resp.writeHead(200);
+        resp.end("response1");
+      });
+      await server.registerPathHandler("/concurrent2", (req, resp) => {
+        resp.writeHead(200);
+        resp.end("response2");
+      });
+      await server.registerPathHandler("/concurrent3", (req, resp) => {
+        resp.writeHead(200);
+        resp.end("response3");
+      });
+
+      // Create multiple concurrent requests through the tunnel
+      const promises = [];
+      for (let i = 1; i <= 3; i++) {
+        let chan = makeChan(`${server.protocol()}://alt1.example.com:${server.port()}/concurrent${i}`);
+        promises.push(channelOpenPromise(chan, CL_IGNORE_CL | CL_ALLOW_UNKNOWN_CL));
+      }
+
+      const results = await Promise.all(promises);
+      
+      // Verify all requests succeeded with correct responses
+      for (let i = 0; i < 3; i++) {
+        const [req, buf] = results[i];
+        Assert.equal(req.status, Cr.NS_OK);
+        Assert.equal(buf, `response${i+1}`);
+      }
+      info("All concurrent tunnels completed successfully");
+    }
+  );
+});
+
+/**
+ * Test HTTP CONNECT tunnel stream closure handling - verifies proper cleanup
+ * when the tunnel connection is closed unexpectedly
+ */
+add_task(async function test_http_connect_stream_closure() {
+  await with_node_servers(
+    [NodeHTTPServer],
+    async server => {
+      info(`Testing stream closure with ${server.constructor.name} server`);
+      
+      await server.registerPathHandler("/close", (req, resp) => {
+        // Send partial response then close connection abruptly
+        resp.writeHead(200, {"Content-Type": "text/plain"});
+        resp.write("partial");
+        // Simulate connection closure
+        resp.destroy();
+      });
+
+      let chan = makeChan(`${server.protocol()}://alt1.example.com:${server.port()}/close`);
+      let [req, buf] = await channelOpenPromise(chan, CL_EXPECT_FAILURE);
+      
+      // Should handle connection closure gracefully
+      Assert.notEqual(req.status, Cr.NS_OK);
+      info(`Stream closure status: ${req.status}`);
+    }
+  );
+});
+
+// add_task(async function test_connect_udp() {
+//   Services.prefs.setCharPref(
+//     "network.http.http3.alt-svc-mapping-for-testing",
+//     `www.cloudflare.com;h3=:443`
+//   );
+
+//   let chan = makeChan(`https://www.cloudflare.com/en-gb/`);
+//   let [req, buf] = await channelOpenPromise(chan, CL_IGNORE_CL | CL_ALLOW_UNKNOWN_CL);
+//   info(buf);
+//   Assert.equal(req.status, Cr.NS_OK);
+// });

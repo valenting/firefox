@@ -1126,7 +1126,19 @@ impl HttpServer for Http3ConnectProxyServer {
                                 // No port specified, assume default HTTP port 80
                                 "127.0.0.1:80".to_string()
                             };
-                            std::net::TcpStream::connect(&fallback_addr).unwrap()
+                            match std::net::TcpStream::connect(&fallback_addr) {
+                                Ok(c) => c,
+                                Err(_) => {
+                                    stream
+                                        .send_headers(&[
+                                            Header::new(":status", "500"),
+                                            Header::new("cache-control", "no-cache"),
+                                        ])
+                                        .unwrap();
+                                    stream.stream_reset_send(Error::HttpConnect.code());
+                                    return;
+                                }
+                            }
                         }
                     };
                     tcp_stream.set_nonblocking(true).unwrap();

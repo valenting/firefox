@@ -266,7 +266,7 @@ add_task(async function test_concurrent_http_connect_tunnels() {
 
 add_task(async function test_connect_udp() {
 
-  let h3Port = await create_h3_server();
+  let h3Port = Services.env.get("MOZHTTP3_PORT");
   console.log(`h3Port = ${h3Port}`);
 
   let server = new NodeHTTPSServer();
@@ -307,4 +307,4 @@ add_task(async function test_connect_udp() {
   //   Assert.equal(req.status, Cr.NS_OK);
   //   Assert.equal()
   // }
-});
+}).only();

@@ -1618,7 +1618,7 @@ async fn main() -> Result<(), io::Error> {
                     .connection_parameters(
                         ConnectionParameters::default()
                             .datagram_size(1500)
-                            .pmtud(false),
+                            .pmtud(true),
                     )
                     .max_table_size_decoder(MAX_TABLE_SIZE)
                     .max_blocked_streams(MAX_BLOCKED_STREAMS)

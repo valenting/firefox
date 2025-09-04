@@ -8,7 +8,7 @@
 
 use std::{cmp::min, collections::VecDeque};
 
-use neqo_common::{Buffer, Encoder};
+use neqo_common::{qdebug, Buffer, Encoder};
 
 use crate::{
     events::OutgoingDatagramOutcome, frame::FrameType, packet, recovery, ConnectionEvents, Error,
@@ -144,6 +144,11 @@ impl QuicDatagrams {
         stats: &mut Stats,
     ) -> Res<()> {
         if u64::try_from(data.len())? > self.remote_datagram_size {
+             qdebug!(
+                "QUIC datagram exceeds remote limit, dropping it, datagram size {}, remote datagram size limit {}.",
+                data.len(),
+                self.remote_datagram_size
+            );
             return Err(Error::TooMuchData);
         }
         if self.datagrams.len() == self.max_queued_outgoing_datagrams {

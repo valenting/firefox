@@ -433,7 +433,7 @@ impl NeqoHttp3Conn {
             // MLKEM support is configured further below. By default, disable it.
             .mlkem(false)
             // TODO: parametrize this?
-            .datagram_size(1500).pmtud(pmtud_enabled);
+            .datagram_size(1500).pmtud(false);
 
         // Set a short timeout when fuzzing.
         #[cfg(feature = "fuzzing")]

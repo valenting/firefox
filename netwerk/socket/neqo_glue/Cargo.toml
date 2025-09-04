@@ -10,11 +10,11 @@ name = "neqo_glue"
 
 [dependencies]
 firefox-on-glean = { path = "../../../toolkit/components/glean/api" }
-neqo-udp = { tag = "v0.15.0", git = "https://github.com/mozilla/neqo" }
-neqo-http3 = { tag = "v0.15.0", git = "https://github.com/mozilla/neqo" }
-neqo-transport = { tag = "v0.15.0", git = "https://github.com/mozilla/neqo", features = ["gecko"] }
-neqo-common = { tag = "v0.15.0", git = "https://github.com/mozilla/neqo" }
-neqo-qpack = { tag = "v0.15.0", git = "https://github.com/mozilla/neqo" }
+neqo-udp = { path = "../../../third_party/rust/neqo-udp" }
+neqo-http3 = { path = "../../../third_party/rust/neqo-http3" }
+neqo-transport = { path = "../../../third_party/rust/neqo-transport", features = ["gecko"] }
+neqo-common = { path = "../../../third_party/rust/neqo-common" }
+neqo-qpack = { path = "../../../third_party/rust/neqo-qpack" }
 nserror = { path = "../../../xpcom/rust/nserror" }
 nsstring = { path = "../../../xpcom/rust/nsstring" }
 xpcom = { path = "../../../xpcom/rust/xpcom" }
@@ -31,8 +31,7 @@ zlib-rs = "0.4.2"
 winapi = {version = "0.3", features = ["ws2def"] }
 
 [dependencies.neqo-crypto]
-tag = "v0.15.0"
-git = "https://github.com/mozilla/neqo"
+path = "../../../third_party/rust/neqo-crypto"
 default-features = false
 features = ["gecko"]
 

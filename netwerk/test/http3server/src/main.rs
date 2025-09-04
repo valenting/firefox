@@ -1119,25 +1119,47 @@ impl HttpServer for Http3ConnectProxyServer {
                     let tcp_stream = match std::net::TcpStream::connect(host_hdr.value()) {
                         Ok(stream) => stream,
                         Err(_) => {
-                            // Try to extract port from host_hdr and connect to 127.0.0.1 instead
-                            let fallback_addr = if let Some(port_start) = host_hdr.value().rfind(':') {
-                                format!("127.0.0.1:{}", &host_hdr.value()[port_start + 1..])
+                            // Only fall back to 127.0.0.1 for specific hosts
+                            let host_without_port = if let Some(colon_pos) = host_hdr.value().rfind(':') {
+                                &host_hdr.value()[..colon_pos]
                             } else {
-                                // No port specified, assume default HTTP port 80
-                                "127.0.0.1:80".to_string()
+                                host_hdr.value()
                             };
-                            match std::net::TcpStream::connect(&fallback_addr) {
-                                Ok(c) => c,
-                                Err(_) => {
-                                    stream
-                                        .send_headers(&[
-                                            Header::new(":status", "500"),
-                                            Header::new("cache-control", "no-cache"),
-                                        ])
-                                        .unwrap();
-                                    stream.stream_reset_send(Error::HttpConnect.code());
-                                    return;
+                            
+                            let should_fallback = matches!(host_without_port, 
+                                "foo.example.com" | "alt1.example.com" | "alt2.example.com");
+                            
+                            if should_fallback {
+                                // Try to extract port from host_hdr and connect to 127.0.0.1 instead
+                                let fallback_addr = if let Some(port_start) = host_hdr.value().rfind(':') {
+                                    format!("127.0.0.1:{}", &host_hdr.value()[port_start + 1..])
+                                } else {
+                                    // No port specified, assume default HTTP port 80
+                                    "127.0.0.1:80".to_string()
+                                };
+                                match std::net::TcpStream::connect(&fallback_addr) {
+                                    Ok(c) => c,
+                                    Err(_) => {
+                                        stream
+                                            .send_headers(&[
+                                                Header::new(":status", "500"),
+                                                Header::new("cache-control", "no-cache"),
+                                            ])
+                                            .unwrap();
+                                        stream.stream_reset_send(Error::HttpConnect.code());
+                                        return;
+                                    }
                                 }
+                            } else {
+                                // No fallback for other hosts, return error immediately
+                                stream
+                                    .send_headers(&[
+                                        Header::new(":status", "500"),
+                                        Header::new("cache-control", "no-cache"),
+                                    ])
+                                    .unwrap();
+                                stream.stream_reset_send(Error::HttpConnect.code());
+                                return;
                             }
                         }
                     };

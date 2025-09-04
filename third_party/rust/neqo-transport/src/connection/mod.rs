@@ -2570,6 +2570,10 @@ impl Connection {
 
             let send_buffer_len_before = send_buffer.len();
 
+            if num_datagrams == 1 {
+                break;
+            }
+
             // Check if we can fit another PMTUD sized datagram into the batch.
             if max_datagram_size.is_some_and(|datagram_size| {
                 min(datagram_size, DatagramBatch::MAX - send_buffer.len()) < mtu

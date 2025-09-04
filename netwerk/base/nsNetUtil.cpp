@@ -1142,7 +1142,7 @@ nsresult NS_CheckPortSafety(int32_t port, const char* scheme,
     bool allow;
     rv = ioService->AllowPort(port, scheme, &allow);
     if (NS_SUCCEEDED(rv) && !allow) {
-      NS_WARNING("port blocked");
+      NS_WARNING(nsPrintfCString("port blocked %d", port).get());
       rv = NS_ERROR_PORT_ACCESS_NOT_ALLOWED;
     }
   }

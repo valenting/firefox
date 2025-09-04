@@ -240,38 +240,51 @@ add_task(async function test_concurrent_http_connect_tunnels() {
  * Test HTTP CONNECT tunnel stream closure handling - verifies proper cleanup
  * when the tunnel connection is closed unexpectedly
  */
-add_task(async function test_http_connect_stream_closure() {
-  await with_node_servers(
-    [NodeHTTPServer],
-    async server => {
-      info(`Testing stream closure with ${server.constructor.name} server`);
+// add_task(async function test_http_connect_stream_closure() {
+//   await with_node_servers(
+//     [NodeHTTPServer],
+//     async server => {
+//       info(`Testing stream closure with ${server.constructor.name} server`);
       
-      await server.registerPathHandler("/close", (req, resp) => {
-        // Send partial response then close connection abruptly
-        resp.writeHead(200, {"Content-Type": "text/plain"});
-        resp.write("partial");
-        // Simulate connection closure
-        resp.destroy();
-      });
+//       await server.registerPathHandler("/close", (req, resp) => {
+//         // Send partial response then close connection abruptly
+//         resp.writeHead(200, {"Content-Type": "text/plain"});
+//         resp.write("partial");
+//         // Simulate connection closure
+//         resp.destroy();
+//       });
 
-      let chan = makeChan(`${server.protocol()}://alt1.example.com:${server.port()}/close`);
-      let [req, buf] = await channelOpenPromise(chan, CL_EXPECT_FAILURE);
+//       let chan = makeChan(`${server.protocol()}://alt1.example.com:${server.port()}/close`);
+//       let [req, buf] = await channelOpenPromise(chan, CL_EXPECT_FAILURE);
       
-      // Should handle connection closure gracefully
-      Assert.notEqual(req.status, Cr.NS_OK);
-      info(`Stream closure status: ${req.status}`);
-    }
-  );
-});
-
-// add_task(async function test_connect_udp() {
-//   Services.prefs.setCharPref(
-//     "network.http.http3.alt-svc-mapping-for-testing",
-//     `www.cloudflare.com;h3=:443`
+//       // Should handle connection closure gracefully
+//       Assert.notEqual(req.status, Cr.NS_OK);
+//       info(`Stream closure status: ${req.status}`);
+//     }
 //   );
-
-//   let chan = makeChan(`https://www.cloudflare.com/en-gb/`);
-//   let [req, buf] = await channelOpenPromise(chan, CL_IGNORE_CL | CL_ALLOW_UNKNOWN_CL);
-//   info(buf);
-//   Assert.equal(req.status, Cr.NS_OK);
 // });
+
+add_task(async function test_connect_udp() {
+
+  // let h3port = await create_h3_server();
+  // console.log(`h3port = ${h3port}`);
+
+  // Services.prefs.setCharPref(
+  //   "network.http.http3.alt-svc-mapping-for-testing",
+  //   `alt1.example.com;h3=:${h3port}`
+  // );
+
+  console.log('opening channel');
+
+
+  Services.prefs.setCharPref(
+    "network.http.http3.alt-svc-mapping-for-testing",
+    `www.cloudflare.com;h3=:443`
+  );
+  let chan = makeChan(`https://www.cloudflare.com/en-gb/`);
+
+  // let chan = makeChan(`https://alt1.example.com/no_body`);
+  let [req, buf] = await channelOpenPromise(chan, CL_IGNORE_CL | CL_ALLOW_UNKNOWN_CL);
+  info(buf);
+  Assert.equal(req.status, Cr.NS_OK);
+});

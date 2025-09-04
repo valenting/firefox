@@ -14,7 +14,6 @@ use neqo_http3::{
     WebTransportServerEvent,
 };
 use neqo_transport::server::ConnectionRef;
-use neqo_transport::tparams::TransportParameters;
 use neqo_transport::{
     ConnectionEvent, ConnectionParameters, OutputBatch, RandomConnectionIdGenerator, StreamType,
 };
@@ -1117,53 +1116,41 @@ impl HttpServer for Http3ConnectProxyServer {
 
                     let host_hdr = headers.iter().find(|&h| h.name() == ":authority").unwrap();
 
-                    let tcp_stream = match std::net::TcpStream::connect(host_hdr.value()) {
-                        Ok(stream) => stream,
+                    // Check if we should fallback to 127.0.0.1 before attempting connection
+                    let host_without_port = if let Some(colon_pos) = host_hdr.value().rfind(':') {
+                        &host_hdr.value()[..colon_pos]
+                    } else {
+                        host_hdr.value()
+                    };
+                    
+                    let should_fallback = matches!(host_without_port, 
+                        "foo.example.com" | "alt1.example.com" | "alt2.example.com");
+                    
+                    let target = if should_fallback {
+                        if let Some(port_start) = host_hdr.value().rfind(':') {
+                            format!("127.0.0.1:{}", &host_hdr.value()[port_start + 1..])
+                        } else {
+                            // No port specified, assume default HTTP port 80
+                            "127.0.0.1:80".to_string()
+                        }
+                    } else {
+                        host_hdr.value().to_string()
+                    };
+
+                    let tcp_stream = match std::net::TcpStream::connect(&target) {
+                        Ok(c) => c,
                         Err(_) => {
-                            // Only fall back to 127.0.0.1 for specific hosts
-                            let host_without_port = if let Some(colon_pos) = host_hdr.value().rfind(':') {
-                                &host_hdr.value()[..colon_pos]
-                            } else {
-                                host_hdr.value()
-                            };
-                            
-                            let should_fallback = matches!(host_without_port, 
-                                "foo.example.com" | "alt1.example.com" | "alt2.example.com");
-                            
-                            if should_fallback {
-                                // Try to extract port from host_hdr and connect to 127.0.0.1 instead
-                                let fallback_addr = if let Some(port_start) = host_hdr.value().rfind(':') {
-                                    format!("127.0.0.1:{}", &host_hdr.value()[port_start + 1..])
-                                } else {
-                                    // No port specified, assume default HTTP port 80
-                                    "127.0.0.1:80".to_string()
-                                };
-                                match std::net::TcpStream::connect(&fallback_addr) {
-                                    Ok(c) => c,
-                                    Err(_) => {
-                                        stream
-                                            .send_headers(&[
-                                                Header::new(":status", "502"),
-                                                Header::new("cache-control", "no-cache"),
-                                            ])
-                                            .unwrap();
-                                        stream.stream_reset_send(Error::HttpConnect.code());
-                                        return;
-                                    }
-                                }
-                            } else {
-                                // No fallback for other hosts, return error immediately
-                                stream
-                                    .send_headers(&[
-                                        Header::new(":status", "502"),
-                                        Header::new("cache-control", "no-cache"),
-                                    ])
-                                    .unwrap();
-                                stream.stream_reset_send(Error::HttpConnect.code());
-                                return;
-                            }
+                            stream
+                                .send_headers(&[
+                                    Header::new(":status", "502"),
+                                    Header::new("cache-control", "no-cache"),
+                                ])
+                                .unwrap();
+                            stream.stream_reset_send(Error::HttpConnect.code());
+                            return;
                         }
                     };
+
                     tcp_stream.set_nonblocking(true).unwrap();
                     qtrace!("tcp_stream to {:?} created", host_hdr);
                     stream
@@ -1319,7 +1306,7 @@ impl HttpServer for Http3ConnectProxyServer {
                             }
                             progressed = true;
                         }
-                        Err(e) => {
+                        Err(_e) => {
                             // Handle the error
                             break;
                         }
@@ -1339,7 +1326,7 @@ impl HttpServer for Http3ConnectProxyServer {
                             stream.send_buffer.drain(0..n);
                             progressed = true;
                         }
-                        Err(e) => {
+                        Err(_e) => {
                             // TODO: Handle the error
                             break;
                         }

@@ -307,4 +307,4 @@ add_task(async function test_connect_udp() {
   //   Assert.equal(req.status, Cr.NS_OK);
   //   Assert.equal()
   // }
-}).only();
+});

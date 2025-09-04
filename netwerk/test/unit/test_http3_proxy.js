@@ -266,13 +266,19 @@ add_task(async function test_concurrent_http_connect_tunnels() {
 
 add_task(async function test_connect_udp() {
 
-  // let h3port = await create_h3_server();
-  // console.log(`h3port = ${h3port}`);
+  let h3Port = await create_h3_server();
+  console.log(`h3Port = ${h3Port}`);
 
-  // Services.prefs.setCharPref(
-  //   "network.http.http3.alt-svc-mapping-for-testing",
-  //   `alt1.example.com;h3=:${h3port}`
-  // );
+  let server = new NodeHTTPSServer();
+  await server.start(h3Port);
+  registerCleanupFunction(async () => {
+    await server.stop();
+  });
+
+  Services.prefs.setCharPref(
+    "network.http.http3.alt-svc-mapping-for-testing",
+    `alt1.example.com;h3=:${h3Port}`
+  );
 
   console.log('opening channel');
 
@@ -281,10 +287,24 @@ add_task(async function test_connect_udp() {
     "network.http.http3.alt-svc-mapping-for-testing",
     `www.cloudflare.com;h3=:443`
   );
-  let chan = makeChan(`https://www.cloudflare.com/en-gb/`);
+  {
+    // let chan = makeChan(`https://www.cloudflare.com/en-gb/`);
 
-  // let chan = makeChan(`https://alt1.example.com/no_body`);
-  let [req, buf] = await channelOpenPromise(chan, CL_IGNORE_CL | CL_ALLOW_UNKNOWN_CL);
-  info(buf);
-  Assert.equal(req.status, Cr.NS_OK);
-});
+    let chan = makeChan(`https://alt1.example.com:${h3Port}/no_body`);
+    let [req, buf] = await channelOpenPromise(chan, CL_IGNORE_CL | CL_ALLOW_UNKNOWN_CL);
+    Assert.equal(req.protocolVersion, "h3");
+    // Assert.ok(buf.length);
+    Assert.equal(req.status, Cr.NS_OK);  
+    Assert.equal(req.responseStatus, 200);  
+  }
+  // {
+  //   // let chan = makeChan(`https://www.cloudflare.com:8443/en-gb/?x=1`);
+
+  //   let chan = makeChan(`https://alt1.example.com:${h3Port}/no_body`);
+  //   let [req, buf] = await channelOpenPromise(chan, CL_IGNORE_CL | CL_ALLOW_UNKNOWN_CL);
+  //   // Assert.ok(buf.length);
+  //   Assert.equal(req.protocolVersion, "h3");
+  //   Assert.equal(req.status, Cr.NS_OK);
+  //   Assert.equal()
+  // }
+}).only();

@@ -6,7 +6,7 @@
 
 use base64::prelude::*;
 use neqo_bin::server::{HttpServer, Runner};
-use neqo_common::{event::Provider, qdebug, qtrace, Datagram, Header};
+use neqo_common::{event::Provider, qdebug, qtrace, Datagram, Header, qinfo};
 use neqo_crypto::{generate_ech_keys, init_db, AllowZeroRtt, AntiReplay};
 use neqo_http3::{
     ConnectUdpRequest, ConnectUdpServerEvent, Error, Http3OrWebTransportStream, Http3Parameters,
@@ -334,6 +334,7 @@ impl HttpServer for Http3TestServer {
                                     }
                                 }
                             } else if path == "/no_body" {
+                                qdebug!("Request for no_body");
                                 stream
                                     .send_headers(&[
                                         Header::new(":status", "200"),
@@ -1142,7 +1143,7 @@ impl HttpServer for Http3ConnectProxyServer {
                                     Err(_) => {
                                         stream
                                             .send_headers(&[
-                                                Header::new(":status", "500"),
+                                                Header::new(":status", "502"),
                                                 Header::new("cache-control", "no-cache"),
                                             ])
                                             .unwrap();
@@ -1154,7 +1155,7 @@ impl HttpServer for Http3ConnectProxyServer {
                                 // No fallback for other hosts, return error immediately
                                 stream
                                     .send_headers(&[
-                                        Header::new(":status", "500"),
+                                        Header::new(":status", "502"),
                                         Header::new("cache-control", "no-cache"),
                                     ])
                                     .unwrap();
@@ -1229,7 +1230,13 @@ impl HttpServer for Http3ConnectProxyServer {
                         }
                     };
 
-                    let host_port = format!("{}:{}", target_host, target_port);
+                    // Replace target_host with 127.0.0.1 for specific hosts
+                    let actual_host = match target_host {
+                        "foo.example.com" | "alt1.example.com" | "alt2.example.com" => "127.0.0.1",
+                        _ => target_host,
+                    };
+
+                    let host_port = format!("{}:{}", actual_host, target_port);
                     qdebug!("CONNECT-UDP to {}", host_port);
 
                     let socket = {
@@ -1237,10 +1244,9 @@ impl HttpServer for Http3ConnectProxyServer {
                             socket2::Socket::new(socket2::Domain::IPV6, socket2::Type::DGRAM, None)
                                 .unwrap();
                         s.set_only_v6(false).unwrap(); // MacOS uses IPv6 only by default. Override it.
-                        s.bind(&"[::]:0".parse::<SocketAddr>().unwrap().into())
-                            .unwrap();
+                        s.bind(&"[::]:0".parse::<SocketAddr>().unwrap().into()).unwrap();
                         let s: std::net::UdpSocket = s.into();
-                        s.connect((target_host, target_port)).unwrap();
+                        s.connect((actual_host, target_port)).unwrap();
                         s.set_nonblocking(true).unwrap();
                         s.into()
                     };
@@ -1351,7 +1357,7 @@ impl HttpServer for Http3ConnectProxyServer {
                 match socket.socket.poll_recv(cx, &mut read_buf) {
                     Poll::Ready(Ok(())) => {
                         let len = read_buf.filled().len();
-                        qdebug!("Received {} bytes from origin", len);
+                        qinfo!("Received {} bytes from origin", len);
                         buf.resize(len, 0);
                         // TODO: Might overflow our current datagram buffer of 10
                         // https://github.com/mozilla/neqo/issues/2852
@@ -1373,11 +1379,11 @@ impl HttpServer for Http3ConnectProxyServer {
                     }
                     Poll::Ready(Ok(n)) => {
                         assert_eq!(n, datagram.len());
-                        qdebug!("Sent {} bytes to origin", n);
+                        qinfo!("Sent {}/{} bytes to origin", n, datagram.as_slice().len());
                         progressed = true;
                     }
                     Poll::Ready(Err(e)) => {
-                        panic!("Error sending UDP datagram: {}", e);
+                        panic!("Error sending UDP datagram: {} {:?}", e, socket.socket);
                     }
                 }
             }
@@ -1625,7 +1631,7 @@ async fn main() -> Result<(), io::Error> {
                     .connection_parameters(
                         ConnectionParameters::default()
                             .datagram_size(1500)
-                            .pmtud(true),
+                            .pmtud(false),
                     )
                     .max_table_size_decoder(MAX_TABLE_SIZE)
                     .max_blocked_streams(MAX_BLOCKED_STREAMS)

@@ -21,6 +21,7 @@ use std::env;
 use std::task::{Context, Poll};
 use tokio::io::ReadBuf;
 use tokio::task::LocalSet;
+use tokio::io::AsyncWriteExt;
 
 use std::cell::RefCell;
 use std::io;
@@ -1146,7 +1147,7 @@ impl HttpServer for Http3ConnectProxyServer {
                                     Header::new("cache-control", "no-cache"),
                                 ])
                                 .unwrap();
-                            stream.stream_reset_send(Error::HttpConnect.code());
+                            stream.stream_close_send().unwrap();
                             return;
                         }
                     };
@@ -1278,8 +1279,9 @@ impl HttpServer for Http3ConnectProxyServer {
 
     fn poll(self: &mut Self, cx: &mut Context<'_>) -> Poll<()> {
         let mut progressed = false;
+        let mut to_remove = vec![];
 
-        for (_, stream) in &mut self.tcp_streams {
+        for (sessionid, stream) in &mut self.tcp_streams {
             if let Poll::Ready(Ok(())) = stream.stream.poll_read_ready(cx) {
                 loop {
                     let mut buf = vec![0; 1024];
@@ -1307,6 +1309,7 @@ impl HttpServer for Http3ConnectProxyServer {
                             progressed = true;
                         }
                         Err(_e) => {
+                            qdebug!("ERRR READ!!");
                             // Handle the error
                             break;
                         }
@@ -1327,14 +1330,22 @@ impl HttpServer for Http3ConnectProxyServer {
                             progressed = true;
                         }
                         Err(_e) => {
+                            qdebug!("ERRR WRITE!!");
                             // TODO: Handle the error
                             break;
                         }
                     }
                 }
 
-                // TODO: Check if send_fin is true, i.e. TCP Socket should be closed.
             }
+            if stream.send_fin {
+                // stream.stream.shutdown();
+                to_remove.push(sessionid.clone());
+            }
+        }
+
+        for sessionid in to_remove {
+            // self.tcp_streams.remove(&sessionid);
         }
 
         for (_, socket) in &mut self.udp_sockets {

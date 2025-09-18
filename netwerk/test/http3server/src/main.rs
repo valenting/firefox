@@ -6,7 +6,7 @@
 
 use base64::prelude::*;
 use neqo_bin::server::{HttpServer, Runner};
-use neqo_common::{event::Provider, qdebug, qtrace, Datagram, Header};
+use neqo_common::{event::Provider, qdebug, qtrace, Datagram, Header, qinfo};
 use neqo_crypto::{generate_ech_keys, init_db, AllowZeroRtt, AntiReplay};
 use neqo_http3::{
     ConnectUdpRequest, ConnectUdpServerEvent, Error, Http3OrWebTransportStream, Http3Parameters,
@@ -22,6 +22,7 @@ use std::pin::Pin;
 use std::task::{Context, Poll};
 use tokio::io::ReadBuf;
 use tokio::task::LocalSet;
+use tokio::io::AsyncWriteExt;
 
 use std::cell::RefCell;
 use std::io;
@@ -109,7 +110,7 @@ impl Http3TestServer {
                 if sent < data.len() {
                     self.responses.insert(stream, data.split_off(sent));
                 } else {
-                    stream.stream_close_send().unwrap();
+                    stream.stream_close_send();
                 }
             }
             Err(e) => {
@@ -334,6 +335,7 @@ impl HttpServer for Http3TestServer {
                                     }
                                 }
                             } else if path == "/no_body" {
+                                qdebug!("Request for no_body");
                                 stream
                                     .send_headers(&[
                                         Header::new(":status", "200"),
@@ -1113,22 +1115,43 @@ impl HttpServer for Http3ConnectProxyServer {
                         "{} not supported",
                         method_hdr.value()
                     );
-
                     let host_hdr = headers.iter().find(|&h| h.name() == ":authority").unwrap();
 
-                    let tcp_stream = match std::net::TcpStream::connect(host_hdr.value()) {
-                        Ok(stream) => stream,
+                    // Check if we should fallback to 127.0.0.1 before attempting connection
+                    let host_without_port = if let Some(colon_pos) = host_hdr.value().rfind(':') {
+                        &host_hdr.value()[..colon_pos]
+                    } else {
+                        host_hdr.value()
+                    };
+                    
+                    let should_fallback = matches!(host_without_port, 
+                        "foo.example.com" | "alt1.example.com" | "alt2.example.com");
+                    
+                    let target = if should_fallback {
+                        if let Some(port_start) = host_hdr.value().rfind(':') {
+                            format!("127.0.0.1:{}", &host_hdr.value()[port_start + 1..])
+                        } else {
+                            // No port specified, assume default HTTP port 80
+                            "127.0.0.1:80".to_string()
+                        }
+                    } else {
+                        host_hdr.value().to_string()
+                    };
+
+                    let tcp_stream = match std::net::TcpStream::connect(&target) {
+                        Ok(c) => c,
                         Err(_) => {
-                            // Try to extract port from host_hdr and connect to 127.0.0.1 instead
-                            let fallback_addr = if let Some(port_start) = host_hdr.value().rfind(':') {
-                                format!("127.0.0.1:{}", &host_hdr.value()[port_start + 1..])
-                            } else {
-                                // No port specified, assume default HTTP port 80
-                                "127.0.0.1:80".to_string()
-                            };
-                            std::net::TcpStream::connect(&fallback_addr).unwrap()
+                            stream
+                                .send_headers(&[
+                                    Header::new(":status", "502"),
+                                    Header::new("cache-control", "no-cache"),
+                                ])
+                                .unwrap();
+                            stream.stream_close_send().unwrap();
+                            return;
                         }
                     };
+
                     tcp_stream.set_nonblocking(true).unwrap();
                     qtrace!("tcp_stream to {:?} created", host_hdr);
                     stream
@@ -1195,7 +1218,13 @@ impl HttpServer for Http3ConnectProxyServer {
                         }
                     };
 
-                    let host_port = format!("{}:{}", target_host, target_port);
+                    // Replace target_host with 127.0.0.1 for specific hosts
+                    let actual_host = match target_host {
+                        "foo.example.com" | "alt1.example.com" | "alt2.example.com" => "127.0.0.1",
+                        _ => target_host,
+                    };
+
+                    let host_port = format!("{}:{}", actual_host, target_port);
                     qdebug!("CONNECT-UDP to {}", host_port);
 
                     let socket = {
@@ -1206,7 +1235,7 @@ impl HttpServer for Http3ConnectProxyServer {
                         s.bind(&"[::]:0".parse::<SocketAddr>().unwrap().into())
                             .unwrap();
                         let s: std::net::UdpSocket = s.into();
-                        s.connect((target_host, target_port)).unwrap();
+                        s.connect((actual_host, target_port)).unwrap();
                         s.set_nonblocking(true).unwrap();
                         s.into()
                     };
@@ -1251,19 +1280,21 @@ impl HttpServer for Http3ConnectProxyServer {
 
     fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<()> {
         let mut progressed = false;
+        let mut to_remove = vec![];
 
-        for (_, stream) in &mut self.tcp_streams {
+        for (sessionid, stream) in &mut self.tcp_streams {
             if let Poll::Ready(Ok(())) = stream.stream.poll_read_ready(cx) {
                 loop {
                     let mut buf = vec![0; 1024];
                     match stream.stream.try_read(&mut buf) {
                         Ok(0) => {
+                            qdebug!("TCP: Received 0 bytes -FIN");
                             stream.received_fin = true;
                             // TODO: Reset CONNECT stream.
                             break;
                         }
                         Ok(n) => {
-                            qdebug!("Received {} bytes from origin", n);
+                            qdebug!("TCP: Received {} bytes from origin", n);
                             // TODO: extend() effectively breaks backpressure.
                             stream.recv_buffer.extend(&buf[0..n]);
                             while !stream.recv_buffer.is_empty() {
@@ -1271,7 +1302,7 @@ impl HttpServer for Http3ConnectProxyServer {
                                     .session
                                     .send_data(&stream.recv_buffer.make_contiguous())
                                     .unwrap();
-                                qtrace!("stream send to client sent={}", sent);
+                                qdebug!("TCP: stream send to client sent={}", sent);
                                 if sent == 0 {
                                     break;
                                 }
@@ -1279,7 +1310,9 @@ impl HttpServer for Http3ConnectProxyServer {
                             }
                             progressed = true;
                         }
-                        Err(e) => {
+                        Err(_e) => {
+                            qdebug!("TCP: ERRR READ!!");
+                            stream.received_fin = true;
                             // Handle the error
                             break;
                         }
@@ -1295,19 +1328,28 @@ impl HttpServer for Http3ConnectProxyServer {
                     {
                         Ok(0) => break,
                         Ok(n) => {
-                            qdebug!("Sent {} bytes to origin", n);
+                            qdebug!("TCP: Sent {} bytes to origin", n);
                             stream.send_buffer.drain(0..n);
                             progressed = true;
                         }
-                        Err(e) => {
+                        Err(_e) => {
+                            qdebug!("TCP: ERRR WRITE!!");
+                            stream.received_fin = true;
                             // TODO: Handle the error
                             break;
                         }
                     }
                 }
 
-                // TODO: Check if send_fin is true, i.e. TCP Socket should be closed.
             }
+            if stream.send_fin {
+                // stream.stream.shutdown();
+                to_remove.push(sessionid.clone());
+            }
+        }
+
+        for sessionid in to_remove {
+            // self.tcp_streams.remove(&sessionid);
         }
 
         for (_, socket) in &mut self.udp_sockets {
@@ -1317,7 +1359,7 @@ impl HttpServer for Http3ConnectProxyServer {
                 match socket.socket.poll_recv(cx, &mut read_buf) {
                     Poll::Ready(Ok(())) => {
                         let len = read_buf.filled().len();
-                        qdebug!("Received {} bytes from origin", len);
+                        qinfo!("Received {} bytes from origin", len);
                         buf.resize(len, 0);
                         // TODO: Might overflow our current datagram buffer of 10
                         // https://github.com/mozilla/neqo/issues/2852
@@ -1339,11 +1381,11 @@ impl HttpServer for Http3ConnectProxyServer {
                     }
                     Poll::Ready(Ok(n)) => {
                         assert_eq!(n, datagram.len());
-                        qdebug!("Sent {} bytes to origin", n);
+                        qinfo!("Sent {}/{} bytes to origin", n, datagram.as_slice().len());
                         progressed = true;
                     }
                     Poll::Ready(Err(e)) => {
-                        panic!("Error sending UDP datagram: {}", e);
+                        panic!("Error sending UDP datagram: {} {:?}", e, socket.socket);
                     }
                 }
             }

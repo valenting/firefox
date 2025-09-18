@@ -410,3 +410,54 @@ add_task(async function test_http_connect_fallback() {
   Assert.equal(req.status, Cr.NS_OK);
   Assert.equal(req.responseStatus, 200);
 });
+
+add_task(async function test_inner_connection_fallback() {
+  let h3Port = Services.env.get("MOZHTTP3_PORT_NO_RESPONSE");
+  console.log(`h3Port = ${h3Port}`);
+
+  // Register the connect-udp proxy.
+  pps.registerFilter(proxyFilter, 10);
+
+  let server = new NodeHTTPSServer();
+  await server.start(h3Port);
+
+  // Register multiple endpoints
+  await server.registerPathHandler("/concurrent1", (req, resp) => {
+    resp.writeHead(200);
+    resp.end("fallback1");
+  });
+  await server.registerPathHandler("/concurrent2", (req, resp) => {
+    resp.writeHead(200);
+    resp.end("fallback2");
+  });
+  await server.registerPathHandler("/concurrent3", (req, resp) => {
+    resp.writeHead(200);
+    resp.end("fallback3");
+  });
+  registerCleanupFunction(async () => {
+    await server.stop();
+  });
+
+  Services.prefs.setCharPref(
+    "network.http.http3.alt-svc-mapping-for-testing",
+    `alt1.example.com;h3=:${h3Port}`
+  );
+
+  // Create multiple concurrent requests through the tunnel
+  const promises = [];
+  for (let i = 1; i <= 3; i++) {
+    let chan = makeChan(
+      `${server.protocol()}://alt1.example.com:${h3Port}/concurrent${i}`
+    );
+    promises.push(channelOpenPromise(chan, CL_IGNORE_CL | CL_ALLOW_UNKNOWN_CL));
+  }
+
+  const results = await Promise.all(promises);
+
+  // Verify all requests succeeded with correct responses
+  for (let i = 0; i < 3; i++) {
+    const [req, buf] = results[i];
+    Assert.equal(req.status, Cr.NS_OK);
+    Assert.equal(buf, `fallback${i + 1}`);
+  }
+});

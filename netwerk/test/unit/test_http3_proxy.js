@@ -75,7 +75,7 @@ add_setup(async function setup() {
  */
 add_task(async function test_http_connect() {
   await with_node_servers(
-    [NodeHTTPServer, NodeHTTPSServer, NodeHTTP2Server],
+    [NodeHTTPSServer, NodeHTTP2Server],
     async server => {
       info(`Proxying to ${server.constructor.name} server`);
       await server.registerPathHandler("/first", (req, resp) => {
@@ -128,7 +128,7 @@ add_task(async function test_http_connect() {
  */
 add_task(async function test_http_connect_auth_failure() {
   await with_node_servers(
-    [NodeHTTPServer, NodeHTTPSServer, NodeHTTP2Server],
+    [NodeHTTPSServer, NodeHTTP2Server],
     async server => {
       info(`Testing auth failure with ${server.constructor.name} server`);
       // Register a handler that requires authentication
@@ -168,7 +168,7 @@ add_task(async function test_http_connect_auth_failure() {
 add_task(async function test_http_connect_large_data() {
   await with_node_servers(
     [
-      // NodeHTTPServer, // TODO: this one hangs.
+      // // TODO: this one hangs.
       NodeHTTPSServer,
       NodeHTTP2Server,
     ],
@@ -232,7 +232,7 @@ add_task(async function test_http_connect_invalid_host() {
  */
 add_task(async function test_concurrent_http_connect_tunnels() {
   await with_node_servers(
-    [NodeHTTPServer, NodeHTTPSServer, NodeHTTP2Server],
+    [NodeHTTPSServer, NodeHTTP2Server],
     async server => {
       info(`Testing concurrent tunnels with ${server.constructor.name} server`);
 

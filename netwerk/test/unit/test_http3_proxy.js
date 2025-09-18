@@ -55,8 +55,7 @@ add_setup(async function setup() {
   let chan = makeChan(`https://localhost`);
   await channelOpenPromise(chan, CL_EXPECT_FAILURE);
 
-  proxyFilter = new NodeProxyFilter(
-    "connect-udp",
+  proxyFilter = new Http3ProxyFilter(
     proxyHost,
     proxyPort,
     0,
@@ -360,8 +359,7 @@ add_task(async function test_http_connect_fallback() {
     resp.end("response3");
   });
 
-  let filter = new NodeProxyFilter(
-    "connect-udp",
+  let filter = new Http3ProxyFilter(
     proxyHost,
     proxy.port(),
     0,

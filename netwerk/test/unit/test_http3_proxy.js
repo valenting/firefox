@@ -27,9 +27,11 @@ function channelOpenPromise(chan, flags) {
   });
 }
 
+let pps = Cc["@mozilla.org/network/protocol-proxy-service;1"].getService();
 let proxyHost;
 let proxyPort;
 let proxyAuth;
+let proxyFilter;
 
 /**
  * Sets up proxy filter to MASQUE H3 proxy
@@ -43,6 +45,7 @@ add_setup(async function setup() {
     Ci.nsIX509CertDB
   );
   addCertFromFile(certdb, "http2-ca.pem", "CTu,u,u");
+  addCertFromFile(certdb, "proxy-ca.pem", "CTu,u,u");
 
   proxyHost = "foo.example.com";
   proxyPort = Services.env.get("MOZHTTP3_PORT_MASQUE");
@@ -52,8 +55,7 @@ add_setup(async function setup() {
   let chan = makeChan(`https://localhost`);
   await channelOpenPromise(chan, CL_EXPECT_FAILURE);
 
-  const pps = Cc["@mozilla.org/network/protocol-proxy-service;1"].getService();
-  let filter = new NodeProxyFilter(
+  proxyFilter = new NodeProxyFilter(
     "connect-udp",
     proxyHost,
     proxyPort,
@@ -61,7 +63,7 @@ add_setup(async function setup() {
     "/.well-known/masque/udp/{target_host}/{target_port}/",
     proxyAuth
   );
-  pps.registerFilter(filter, 10);
+  pps.registerFilter(proxyFilter, 10);
 
   registerCleanupFunction(() => {
     Services.prefs.clearUserPref("network.proxy.allow_hijacking_localhost");
@@ -331,4 +333,80 @@ add_task(async function test_connect_udp() {
     Assert.equal(req.status, Cr.NS_OK);
     Assert.equal(req.responseStatus, 200);
   }
+});
+
+add_task(async function test_http_connect_fallback() {
+  pps.unregisterFilter(proxyFilter);
+
+  let proxy = new NodeHTTP2ProxyServer();
+  await proxy.startWithoutProxyFilter();
+
+  dump(`proxy port=${proxy.port()}`);
+
+  let server = new NodeHTTP2Server();
+  await server.start();
+
+  // Register multiple endpoints
+  await server.registerPathHandler("/concurrent1", (req, resp) => {
+    resp.writeHead(200);
+    resp.end("response1");
+  });
+  await server.registerPathHandler("/concurrent2", (req, resp) => {
+    resp.writeHead(200);
+    resp.end("response2");
+  });
+  await server.registerPathHandler("/concurrent3", (req, resp) => {
+    resp.writeHead(200);
+    resp.end("response3");
+  });
+
+  let filter = new NodeProxyFilter(
+    "connect-udp",
+    proxyHost,
+    proxy.port(),
+    0,
+    "/.well-known/masque/udp/{target_host}/{target_port}/",
+    proxyAuth
+  );
+  pps.registerFilter(filter, 10);
+
+  registerCleanupFunction(async () => {
+    await proxy.stop();
+    pps.unregisterFilter(filter);
+    await server.stop();
+  });
+
+  // Create multiple concurrent requests through the tunnel
+  const promises = [];
+  for (let i = 1; i <= 3; i++) {
+    let chan = makeChan(
+      `${server.protocol()}://alt1.example.com:${server.port()}/concurrent${i}`
+    );
+    promises.push(channelOpenPromise(chan, CL_IGNORE_CL | CL_ALLOW_UNKNOWN_CL));
+  }
+
+  const results = await Promise.all(promises);
+
+  // Verify all requests succeeded with correct responses
+  for (let i = 0; i < 3; i++) {
+    const [req, buf] = results[i];
+    Assert.equal(req.status, Cr.NS_OK);
+    Assert.equal(buf, `response${i + 1}`);
+  }
+
+  let h3Port = server.port();
+  console.log(`h3Port = ${h3Port}`);
+
+  Services.prefs.setCharPref(
+    "network.http.http3.alt-svc-mapping-for-testing",
+    `alt1.example.com;h3=:${h3Port}`
+  );
+
+  let chan = makeChan(`https://alt1.example.com:${h3Port}/concurrent1`);
+  let [req, buf] = await channelOpenPromise(
+    chan,
+    CL_IGNORE_CL | CL_ALLOW_UNKNOWN_CL
+  );
+  Assert.equal(req.status, Cr.NS_OK);
+  Assert.equal(req.responseStatus, 200);
 });

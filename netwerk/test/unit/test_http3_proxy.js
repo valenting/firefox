@@ -124,7 +124,7 @@ add_task(async function test_http_connect() {
       Assert.equal(buf, "third");
     }
   );
-}).only();
+});
 
 /**
  * Test HTTP CONNECT authentication failure - tests behavior when proxy
@@ -132,7 +132,7 @@ add_task(async function test_http_connect() {
  */
 add_task(async function test_http_connect_auth_failure() {
   await with_node_servers(
-    [//NodeHTTPServer,
+    [NodeHTTPServer,
       NodeHTTPSServer, NodeHTTP2Server],
     async server => {
       info(`Testing auth failure with ${server.constructor.name} server`);
@@ -237,7 +237,7 @@ add_task(async function test_http_connect_invalid_host() {
  */
 add_task(async function test_concurrent_http_connect_tunnels() {
   await with_node_servers(
-    [ //NodeHTTPServer, 
+    [ NodeHTTPServer, 
       NodeHTTPSServer, NodeHTTP2Server],
     async server => {
       info(`Testing concurrent tunnels with ${server.constructor.name} server`);

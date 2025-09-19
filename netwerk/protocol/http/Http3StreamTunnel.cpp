@@ -654,8 +654,8 @@ nsresult Http3StreamTunnel::WriteSegments() {
 
 void Http3StreamTunnel::SetRequestDone() {
   LOG(("Http3StreamTunnel::SetRequestDone %p", this));
-  mSession->CloseSendingSide(mStreamId);
-  mSendState = SEND_DONE;
+  // mSession->CloseSendingSide(mStreamId);
+  // mSendState = SEND_DONE;
 }
 
 void Http3StreamTunnel::HasDataToWrite() {

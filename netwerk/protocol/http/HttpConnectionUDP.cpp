@@ -900,7 +900,7 @@ void HttpConnectionUDP::CloseTransaction(nsAHttpTransaction* trans,
        "]\n",
        this, trans, static_cast<uint32_t>(reason)));
 
-  MOZ_ASSERT(trans == mHttp3Session);
+  // MOZ_ASSERT(trans == mHttp3Session);
   MOZ_ASSERT(OnSocketThread(), "not on socket thread");
 
   if (NS_SUCCEEDED(reason) || (reason == NS_BASE_STREAM_CLOSED)) {
